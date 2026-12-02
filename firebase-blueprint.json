@@ -1,0 +1,353 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated application user account with RBAC role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "hr_manager", "department_manager", "employee"] },
+        "departmentId": { "type": "string", "maxLength": 128 },
+        "employeeId": { "type": "string", "maxLength": 128 },
+        "photoURL": { "type": "string", "maxLength": 1024 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Operational workforce directory record without sensitive personal PII or salary.",
+      "type": "object",
+      "properties": {
+        "employeeCode": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[A-Z0-9\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "workEmail": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "photoURL": { "type": "string", "maxLength": 1024 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "designation": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "joiningDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "employmentStatus": { "type": "string", "enum": ["active", "on_leave", "probation", "terminated"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employeeCode", "fullName", "workEmail", "departmentId", "designation", "joiningDate", "employmentStatus", "createdAt", "updatedAt"]
+    },
+    "EmployeePrivateDetails": {
+      "title": "EmployeePrivateDetails",
+      "description": "Isolated PII document containing CNIC, personal phone, address, and emergency contact.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "cnic": { "type": "string", "maxLength": 25 },
+        "address": { "type": "string", "maxLength": 300 },
+        "emergencyContactName": { "type": "string", "maxLength": 120 },
+        "emergencyContactPhone": { "type": "string", "maxLength": 30 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employeeId", "phone", "cnic", "address", "emergencyContactName", "emergencyContactPhone", "updatedAt"]
+    },
+    "PayrollProfile": {
+      "title": "PayrollProfile",
+      "description": "Confidential salary compensation structure restricted to Super Admin and the employee.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "basicSalary": { "type": "number" },
+        "houseAllowance": { "type": "number" },
+        "transportAllowance": { "type": "number" },
+        "medicalAllowance": { "type": "number" },
+        "taxDeduction": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employeeId", "basicSalary", "houseAllowance", "transportAllowance", "medicalAllowance", "taxDeduction", "updatedAt"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "Organizational department with assigned manager.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "code": { "type": "string", "minLength": 2, "maxLength": 20, "pattern": "^[A-Z0-9\\-]+$" },
+        "description": { "type": "string", "maxLength": 500 },
+        "managerEmployeeId": { "type": "string", "maxLength": 128 },
+        "managerUserId": { "type": "string", "maxLength": 128 },
+        "location": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "code", "description", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily check-in/out attendance record and correction request.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "employeeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "checkInTime": { "type": "string", "maxLength": 16 },
+        "checkOutTime": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["present", "late", "half_day", "absent", "on_leave"] },
+        "isLate": { "type": "boolean" },
+        "lateMinutes": { "type": "number" },
+        "isEarlyDeparture": { "type": "boolean" },
+        "workHours": { "type": "number" },
+        "correctionStatus": { "type": "string", "enum": ["none", "pending", "approved", "rejected"] },
+        "correctionReason": { "type": "string", "maxLength": 500 },
+        "requestedCheckIn": { "type": "string", "maxLength": 16 },
+        "requestedCheckOut": { "type": "string", "maxLength": 16 },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employeeId", "userId", "employeeName", "departmentId", "date", "status", "isLate", "lateMinutes", "isEarlyDeparture", "workHours", "correctionStatus", "createdAt", "updatedAt"]
+    },
+    "LeaveRequest": {
+      "title": "LeaveRequest",
+      "description": "Employee leave application and approval workflow.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "leaveType": { "type": "string", "enum": ["casual", "sick", "annual", "emergency"] },
+        "startDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "endDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "totalDays": { "type": "number" },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 600 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewedBy": { "type": "string", "maxLength": 120 },
+        "reviewNote": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employeeId", "userId", "employeeName", "departmentId", "leaveType", "startDate", "endDate", "totalDays", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "TaskItem": {
+      "title": "TaskItem",
+      "description": "Assigned office task with priority, deadline, and progress tracking.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "assigneeEmployeeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "assigneeUserId": { "type": "string", "maxLength": 128 },
+        "assigneeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "urgent"] },
+        "deadline": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "status": { "type": "string", "enum": ["pending", "in_progress", "completed"] },
+        "progress": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "assigneeEmployeeId", "assigneeName", "departmentId", "createdByUserId", "createdByName", "priority", "deadline", "status", "progress", "createdAt", "updatedAt"]
+    },
+    "TaskComment": {
+      "title": "TaskComment",
+      "description": "Comment on a task inside its subcollection.",
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["taskId", "authorUserId", "authorName", "content", "createdAt"]
+    },
+    "PayrollRecord": {
+      "title": "PayrollRecord",
+      "description": "Monthly payroll calculation and salary slip record.",
+      "type": "object",
+      "properties": {
+        "employeeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "employeeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "departmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "month": { "type": "string", "pattern": "^\\d{4}-\\d{2}$" },
+        "basicSalary": { "type": "number" },
+        "allowances": { "type": "number" },
+        "bonus": { "type": "number" },
+        "attendanceDeduction": { "type": "number" },
+        "otherDeduction": { "type": "number" },
+        "presentDays": { "type": "number" },
+        "lateDays": { "type": "number" },
+        "halfDays": { "type": "number" },
+        "absentDays": { "type": "number" },
+        "netSalary": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid"] },
+        "paidAt": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["employeeId", "employeeName", "departmentId", "month", "basicSalary", "allowances", "bonus", "attendanceDeduction", "otherDeduction", "presentDays", "lateDays", "halfDays", "absentDays", "netSalary", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Office notice, holiday, or meeting announcement.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "content": { "type": "string", "minLength": 3, "maxLength": 3000 },
+        "category": { "type": "string", "enum": ["general", "holiday", "meeting", "urgent"] },
+        "isPinned": { "type": "boolean" },
+        "authorUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "publishDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "content", "category", "isPinned", "authorUserId", "authorName", "publishDate", "createdAt", "updatedAt"]
+    },
+    "Meeting": {
+      "title": "Meeting",
+      "description": "Scheduled office meeting with bounded participant lists.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "meetingDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "startTime": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" },
+        "endTime": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" },
+        "location": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "organizerUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "organizerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "participantIds": { "type": "array" },
+        "participantNames": { "type": "array" },
+        "status": { "type": "string", "enum": ["scheduled", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "meetingDate", "startTime", "endTime", "location", "organizerUserId", "organizerName", "participantIds", "participantNames", "status", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Targeted user notification.",
+      "type": "object",
+      "properties": {
+        "recipientUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "type": { "type": "string", "enum": ["announcement", "leave", "task", "attendance", "meeting", "payroll"] },
+        "isRead": { "type": "boolean" },
+        "linkView": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUserId", "title", "message", "type", "isRead", "createdAt"]
+    },
+    "OfficeSettings": {
+      "title": "OfficeSettings",
+      "description": "System-wide office hours, attendance policies, and leave quotas.",
+      "type": "object",
+      "properties": {
+        "officeName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "officeLogoUrl": { "type": "string", "maxLength": 1024 },
+        "officeAddress": { "type": "string", "maxLength": 300 },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "workingDays": { "type": "array" },
+        "openingTime": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" },
+        "closingTime": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" },
+        "lateGraceMinutes": { "type": "number" },
+        "halfDayHours": { "type": "number" },
+        "casualLeaveQuota": { "type": "number" },
+        "sickLeaveQuota": { "type": "number" },
+        "annualLeaveQuota": { "type": "number" },
+        "emergencyLeaveQuota": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["officeName", "officeAddress", "timezone", "workingDays", "openingTime", "closingTime", "lateGraceMinutes", "halfDayHours", "casualLeaveQuota", "sickLeaveQuota", "annualLeaveQuota", "emergencyLeaveQuota", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Audit log of office operations.",
+      "type": "object",
+      "properties": {
+        "actorUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "module": { "type": "string", "enum": ["employees", "attendance", "leaves", "departments", "tasks", "payroll", "announcements", "meetings", "settings", "auth"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUserId", "actorName", "action", "module", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Authenticated user accounts and RBAC roles."
+    },
+    "/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "Workforce directory records."
+    },
+    "/employees/{employeeId}/private/details": {
+      "schema": { "$ref": "#/entities/EmployeePrivateDetails" },
+      "description": "Isolated employee PII (CNIC, phone, address, emergency contact)."
+    },
+    "/payroll_profiles/{employeeId}": {
+      "schema": { "$ref": "#/entities/PayrollProfile" },
+      "description": "Confidential salary compensation structures."
+    },
+    "/departments/{departmentId}": {
+      "schema": { "$ref": "#/entities/Department" },
+      "description": "Office departments and assigned managers."
+    },
+    "/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Daily employee attendance records and correction requests."
+    },
+    "/leaves/{leaveId}": {
+      "schema": { "$ref": "#/entities/LeaveRequest" },
+      "description": "Employee leave requests and approvals."
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/TaskItem" },
+      "description": "Assigned tasks and progress tracking."
+    },
+    "/tasks/{taskId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/TaskComment" },
+      "description": "Task discussion comments."
+    },
+    "/payroll/{payrollId}": {
+      "schema": { "$ref": "#/entities/PayrollRecord" },
+      "description": "Monthly payroll records and salary slips."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Company-wide announcements and holiday notices."
+    },
+    "/meetings/{meetingId}": {
+      "schema": { "$ref": "#/entities/Meeting" },
+      "description": "Scheduled office meetings and reminders."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User-scoped notification inbox."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/OfficeSettings" },
+      "description": "Office configuration, timings, and leave policies."
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "System audit trail."
+    }
+  }
+}

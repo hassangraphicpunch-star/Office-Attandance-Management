@@ -1,0 +1,6 @@
+{
+  "name": "Meridian OMS — Office Management System",
+  "description": "Centralized office management system for employees, attendance, leaves, departments, tasks, payroll, announcements, meetings, and analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
