@@ -4,7 +4,7 @@ import { BellRing, Calendar, CheckCircle2, MapPin, Plus, Search, Trash2, Video, 
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useToast } from '../components/ToastContext';
 import { useOms } from '../context/OmsContext';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, getFriendlyFirestoreMessage, handleFirestoreError, OperationType } from '../firebase';
 import type { Meeting } from '../types';
 import { getKarachiDate, timeToMinutes } from '../utils/karachiTime';
 
@@ -128,6 +128,7 @@ export function MeetingsView() {
         selectedEmpIds: [],
       });
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.CREATE, 'meetings');
     } finally {
       setBusy(false);
@@ -172,6 +173,7 @@ export function MeetingsView() {
       );
       notify(`Meeting marked ${status}.`, 'success');
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.UPDATE, `meetings/${meeting.id}`);
     }
   };
@@ -185,6 +187,7 @@ export function MeetingsView() {
       notify('Meeting removed.', 'success');
       setDeleteTarget(null);
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.DELETE, `meetings/${deleteTarget.id}`);
     } finally {
       setBusy(false);

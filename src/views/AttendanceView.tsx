@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { useToast } from '../components/ToastContext';
 import { useOms } from '../context/OmsContext';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, getFriendlyFirestoreMessage, handleFirestoreError, OperationType } from '../firebase';
 import type { AttendanceRecord, AttendanceStatus } from '../types';
 import { exportReport } from '../utils/exports';
 import {
@@ -78,20 +78,22 @@ export function AttendanceView() {
     return attendance.find((a) => a.employeeId === currentEmployee.id && a.date === today) ?? null;
   }, [attendance, currentEmployee, today]);
 
+  const safeSelectedDate = /^\d{4}-\d{2}-\d{2}$/.test(selectedDate) ? selectedDate : today;
+
   const filteredRecords = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    const refDate = new Date(`${selectedDate}T00:00:00Z`);
+    const refDate = new Date(`${safeSelectedDate}T00:00:00Z`);
     const weekAgo = new Date(refDate);
     weekAgo.setUTCDate(weekAgo.getUTCDate() - 6);
     const weekStartStr = weekAgo.toISOString().slice(0, 10);
-    const monthPrefix = selectedDate.slice(0, 7);
+    const monthPrefix = safeSelectedDate.slice(0, 7);
 
     return attendance.filter((rec) => {
       if (role === 'department_manager' && userAccount?.departmentId) {
         if (rec.departmentId !== userAccount.departmentId) return false;
       }
-      if (periodMode === 'daily' && rec.date !== selectedDate) return false;
-      if (periodMode === 'weekly' && (rec.date < weekStartStr || rec.date > selectedDate)) return false;
+      if (periodMode === 'daily' && rec.date !== safeSelectedDate) return false;
+      if (periodMode === 'weekly' && (rec.date < weekStartStr || rec.date > safeSelectedDate)) return false;
       if (periodMode === 'monthly' && !rec.date.startsWith(monthPrefix)) return false;
 
       if (statusFilter === 'corrections') {
@@ -154,6 +156,7 @@ export function AttendanceView() {
       );
       notify(`Checked in at ${nowTime} PKT.`, 'success');
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.CREATE, 'attendance');
     } finally {
       setBusy(false);
@@ -192,6 +195,7 @@ export function AttendanceView() {
       );
       notify(`Checked out at ${nowTime} PKT (${evalOut.workHours}h logged).`, 'success');
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.UPDATE, `attendance/${myTodayRecord.id}`);
     } finally {
       setBusy(false);
@@ -236,6 +240,7 @@ export function AttendanceView() {
       notify('Correction request submitted for manager approval.', 'success');
       setCorrectionTarget(null);
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.UPDATE, `attendance/${correctionTarget.id}`);
     } finally {
       setBusy(false);
@@ -315,6 +320,7 @@ export function AttendanceView() {
         notify('Attendance correction approved.', 'success');
       }
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.UPDATE, `attendance/${rec.id}`);
     } finally {
       setBusy(false);
@@ -416,6 +422,7 @@ export function AttendanceView() {
       notify(`Attendance saved for ${emp.fullName}.`, 'success');
       setManualModalOpen(false);
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.WRITE, `attendance/${docId}`);
     } finally {
       setBusy(false);

@@ -4,7 +4,7 @@ import { Edit2, Plus, Search, Trash2, Users, X } from 'lucide-react';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useToast } from '../components/ToastContext';
 import { useOms } from '../context/OmsContext';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, getFriendlyFirestoreMessage, handleFirestoreError, OperationType } from '../firebase';
 import type { Department } from '../types';
 import { getKarachiDate, sanitizeIdSegment } from '../utils/karachiTime';
 
@@ -136,6 +136,7 @@ export function DepartmentsView() {
       notify(editingDept ? 'Department updated.' : 'Department created.', 'success');
       setModalOpen(false);
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, editingDept ? OperationType.UPDATE : OperationType.CREATE, 'departments');
     } finally {
       setSaving(false);
@@ -165,6 +166,7 @@ export function DepartmentsView() {
       notify(`Deleted department ${deleteTarget.name}.`, 'success');
       setDeleteTarget(null);
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.DELETE, `departments/${deleteTarget.id}`);
     } finally {
       setSaving(false);

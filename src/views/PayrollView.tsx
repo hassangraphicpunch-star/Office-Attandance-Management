@@ -13,7 +13,7 @@ import {
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useToast } from '../components/ToastContext';
 import { useOms } from '../context/OmsContext';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, getFriendlyFirestoreMessage, handleFirestoreError, OperationType } from '../firebase';
 import type { PayrollRecord } from '../types';
 import { exportReport, generateSalarySlipPDF } from '../utils/exports';
 import { formatCurrencyPKR, getKarachiDate, getKarachiMonth } from '../utils/karachiTime';
@@ -171,6 +171,7 @@ export function PayrollView() {
       );
       notify(`Payroll generated for ${generatedCount} employee(s) (${selectedMonth}).`, 'success');
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.WRITE, 'payroll');
     } finally {
       setBusy(false);
@@ -209,6 +210,7 @@ export function PayrollView() {
       notify('Payroll adjustment saved.', 'success');
       setEditingRecord(null);
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.UPDATE, `payroll/${editingRecord.id}`);
     } finally {
       setBusy(false);
@@ -242,6 +244,7 @@ export function PayrollView() {
       );
       notify(`Marked ${record.employeeName} as ${nextStatus}.`, 'success');
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.UPDATE, `payroll/${record.id}`);
     } finally {
       setBusy(false);
@@ -257,6 +260,7 @@ export function PayrollView() {
       notify('Payroll entry deleted.', 'success');
       setDeleteTarget(null);
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.DELETE, `payroll/${deleteTarget.id}`);
     } finally {
       setBusy(false);

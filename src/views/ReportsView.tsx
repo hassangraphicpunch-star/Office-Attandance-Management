@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import { useOms } from '../context/OmsContext';
 import { exportReport, type ExportFormat, type ReportExportPayload } from '../utils/exports';
@@ -14,12 +14,25 @@ type ReportKind =
   | 'tasks';
 
 export function ReportsView() {
-  const { role, employees, departments, attendance, leaves, payroll, tasks } = useOms();
+  const { role, userAccount, employees, departments, attendance, leaves, payroll, tasks } = useOms();
   const isSuperAdmin = role === 'super_admin';
 
   const [reportType, setReportType] = useState<ReportKind>('daily_attendance');
   const [dateFilter, setDateFilter] = useState(getKarachiDate());
   const [monthFilter, setMonthFilter] = useState(getKarachiMonth());
+
+  useEffect(() => {
+    if (reportType === 'payroll' && !isSuperAdmin) {
+      setReportType('daily_attendance');
+    }
+  }, [reportType, isSuperAdmin]);
+
+  const scopedEmployees = useMemo(() => {
+    if (role === 'department_manager' && userAccount?.departmentId) {
+      return employees.filter((e) => e.departmentId === userAccount.departmentId);
+    }
+    return employees;
+  }, [employees, role, userAccount?.departmentId]);
 
   const deptMap = useMemo(() => {
     const m = new Map<string, string>();
@@ -38,13 +51,18 @@ export function ReportsView() {
   ];
 
   const activePayload: ReportExportPayload = useMemo(() => {
-    switch (reportType) {
+    const safeDate = dateFilter || getKarachiDate();
+    const safeMonth = monthFilter || getKarachiMonth();
+    const effectiveType: ReportKind =
+      reportType === 'payroll' && !isSuperAdmin ? 'daily_attendance' : reportType;
+
+    switch (effectiveType) {
       case 'daily_attendance': {
-        const rows = attendance.filter((a) => a.date === dateFilter);
+        const rows = attendance.filter((a) => a.date === safeDate);
         return {
           title: 'Daily Attendance Report',
-          subtitle: `Date: ${dateFilter} · Asia/Karachi`,
-          filenameBase: `daily_attendance_${dateFilter}`,
+          subtitle: `Date: ${safeDate} · Asia/Karachi`,
+          filenameBase: `daily_attendance_${safeDate}`,
           columns: ['Employee', 'Department', 'Check-In', 'Check-Out', 'Hours', 'Late (min)', 'Status'],
           rows: rows.map((r) => [
             r.employeeName,
@@ -58,13 +76,13 @@ export function ReportsView() {
         };
       }
       case 'monthly_attendance': {
-        const monthRows = attendance.filter((a) => a.date.startsWith(monthFilter));
+        const monthRows = attendance.filter((a) => a.date.startsWith(safeMonth));
         return {
           title: 'Monthly Attendance Summary Report',
-          subtitle: `Month: ${monthFilter} · Asia/Karachi`,
-          filenameBase: `monthly_attendance_${monthFilter}`,
+          subtitle: `Month: ${safeMonth} · Asia/Karachi`,
+          filenameBase: `monthly_attendance_${safeMonth}`,
           columns: ['Employee', 'Department', 'Present', 'Late', 'Half Day', 'Absent', 'On Leave', 'Total Hours'],
-          rows: employees.map((emp) => {
+          rows: scopedEmployees.map((emp) => {
             const empAtt = monthRows.filter((a) => a.employeeId === emp.id);
             const present = empAtt.filter((a) => a.status === 'present').length;
             const late = empAtt.filter((a) => a.status === 'late').length;
@@ -88,10 +106,10 @@ export function ReportsView() {
       case 'employees':
         return {
           title: 'Employee Directory Report',
-          subtitle: `Total Active/Registered Staff: ${employees.length}`,
+          subtitle: `Staff Count: ${scopedEmployees.length}`,
           filenameBase: 'employee_report',
           columns: ['Employee ID', 'Full Name', 'Email', 'Department', 'Designation', 'Joining Date', 'Status'],
-          rows: employees.map((e) => [
+          rows: scopedEmployees.map((e) => [
             e.employeeCode,
             e.fullName,
             e.workEmail,
@@ -143,11 +161,11 @@ export function ReportsView() {
           ]),
         };
       case 'payroll': {
-        const pRows = payroll.filter((p) => p.month === monthFilter);
+        const pRows = payroll.filter((p) => p.month === safeMonth);
         return {
           title: 'Monthly Payroll Report',
-          subtitle: `Month: ${monthFilter} · Currency: PKR`,
-          filenameBase: `payroll_report_${monthFilter}`,
+          subtitle: `Month: ${safeMonth} · Currency: PKR`,
+          filenameBase: `payroll_report_${safeMonth}`,
           columns: ['Employee', 'Department', 'Basic', 'Allowances', 'Bonus', 'Deductions', 'Net Salary', 'Status'],
           rows: pRows.map((p) => [
             p.employeeName,
@@ -178,7 +196,7 @@ export function ReportsView() {
           ]),
         };
     }
-  }, [reportType, dateFilter, monthFilter, attendance, employees, departments, leaves, payroll, tasks, deptMap]);
+  }, [reportType, isSuperAdmin, dateFilter, monthFilter, attendance, employees, scopedEmployees, departments, leaves, payroll, tasks, deptMap]);
 
   const handleDownload = (format: ExportFormat) => {
     exportReport(activePayload, format);

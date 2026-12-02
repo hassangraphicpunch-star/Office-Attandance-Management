@@ -1,5 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   addDoc,
   collection,
@@ -15,8 +22,8 @@ import {
 } from 'firebase/firestore';
 import {
   auth,
-  BOOTSTRAPPED_ADMIN_EMAIL,
   db,
+  getFriendlyAuthError,
   googleProvider,
   handleFirestoreError,
   OperationType,
@@ -61,6 +68,8 @@ interface OmsContextValue {
   currentEmployee: Employee | null;
   role: UserRole;
   authLoading: boolean;
+  authError: string;
+  clearAuthError: () => void;
   dataLoading: boolean;
   users: UserAccount[];
   employees: Employee[];
@@ -100,6 +109,7 @@ export function OmsProvider({ children }: { children: React.ReactNode }) {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [userAccount, setUserAccount] = useState<UserAccount | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState('');
   const [dataLoading, setDataLoading] = useState(false);
 
   const [users, setUsers] = useState<UserAccount[]>([]);
@@ -116,8 +126,14 @@ export function OmsProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<OfficeSettings>(DEFAULT_SETTINGS);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
 
-  // Bootstrap or load user account on Auth state changes
+  const clearAuthError = useCallback(() => setAuthError(''), []);
+
+  // Capture any pending OAuth redirect completion & listen for auth state
   useEffect(() => {
+    void getRedirectResult(auth).catch((err) => {
+      setAuthError(getFriendlyAuthError(err));
+    });
+
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       setAuthUser(fbUser);
       if (!fbUser) {
@@ -139,15 +155,14 @@ export function OmsProvider({ children }: { children: React.ReactNode }) {
       }
 
       setAuthLoading(true);
+      setAuthError('');
       const userDocRef = doc(db, 'users', fbUser.uid);
+
       try {
         const snap = await getDoc(userDocRef);
-        const isBootAdmin =
-          fbUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() &&
-          fbUser.emailVerified;
 
         if (!snap.exists()) {
-          // Check if an employee record already exists for this workEmail
+          // Match pre-registered employee record by verified workEmail if available
           let matchedEmployeeId = '';
           let matchedDepartmentId = '';
           try {
@@ -165,67 +180,40 @@ export function OmsProvider({ children }: { children: React.ReactNode }) {
               if (!match.data().userId) {
                 await updateDoc(doc(db, 'employees', match.id), {
                   userId: fbUser.uid,
-                  photoURL: (match.data().photoURL as string) || fbUser.photoURL || '',
+                  photoURL: ((match.data().photoURL as string) || fbUser.photoURL || '').slice(0, 1024),
                   updatedAt: serverTimestamp(),
                 });
               }
             }
           } catch {
-            // Directory empty or inaccessible before profile creation
+            // Directory empty or inaccessible prior to registration
           }
 
-          const initialRole: UserRole = isBootAdmin ? 'super_admin' : 'employee';
+          // Strict RBAC: newly registered users always start as standard 'employee'
           const newProfile = {
             uid: fbUser.uid,
             email: fbUser.email || '',
-            displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'Office Member',
-            role: initialRole,
+            displayName: (fbUser.displayName || fbUser.email?.split('@')[0] || 'Office Member').slice(0, 120),
+            role: 'employee' as UserRole,
             departmentId: matchedDepartmentId,
             employeeId: matchedEmployeeId,
-            photoURL: fbUser.photoURL || '',
+            photoURL: (fbUser.photoURL || '').slice(0, 1024),
             status: 'active' as const,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           };
           await setDoc(userDocRef, newProfile);
-
-          if (initialRole === 'super_admin') {
-            const settingsRef = doc(db, 'settings', 'office_config');
-            const settingsSnap = await getDoc(settingsRef);
-            if (!settingsSnap.exists()) {
-              await setDoc(settingsRef, {
-                officeName: DEFAULT_SETTINGS.officeName,
-                officeLogoUrl: '',
-                officeAddress: DEFAULT_SETTINGS.officeAddress,
-                timezone: DEFAULT_SETTINGS.timezone,
-                workingDays: DEFAULT_SETTINGS.workingDays,
-                openingTime: DEFAULT_SETTINGS.openingTime,
-                closingTime: DEFAULT_SETTINGS.closingTime,
-                lateGraceMinutes: DEFAULT_SETTINGS.lateGraceMinutes,
-                halfDayHours: DEFAULT_SETTINGS.halfDayHours,
-                casualLeaveQuota: DEFAULT_SETTINGS.casualLeaveQuota,
-                sickLeaveQuota: DEFAULT_SETTINGS.sickLeaveQuota,
-                annualLeaveQuota: DEFAULT_SETTINGS.annualLeaveQuota,
-                emergencyLeaveQuota: DEFAULT_SETTINGS.emergencyLeaveQuota,
-                updatedBy: fbUser.uid,
-                updatedAt: serverTimestamp(),
-              });
-            }
-          }
-
           setUserAccount({ id: fbUser.uid, ...newProfile });
         } else {
           const data = snap.data() as Omit<UserAccount, 'id'>;
-          // Ensure bootstrapped admin email retains super_admin if needed
-          if (isBootAdmin && data.role !== 'super_admin') {
-            await updateDoc(userDocRef, { role: 'super_admin', updatedAt: serverTimestamp() });
-            setUserAccount({ id: snap.id, ...data, role: 'super_admin' });
-          } else {
-            setUserAccount({ id: snap.id, ...data });
-          }
+          setUserAccount({ id: snap.id, ...data });
         }
       } catch (err) {
-        handleFirestoreError(err, OperationType.GET, `users/${fbUser.uid}`);
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Unable to initialize workspace profile in Cloud Firestore.';
+        setAuthError(msg);
       } finally {
         setAuthLoading(false);
       }
@@ -234,7 +222,7 @@ export function OmsProvider({ children }: { children: React.ReactNode }) {
     return () => unsub();
   }, []);
 
-  // Live subscription to current user's own account doc (captures role/status changes)
+  // Live subscription to current user's own account doc (captures role/status changes in real time)
   useEffect(() => {
     if (!authUser) return;
     const unsub = onSnapshot(
@@ -249,15 +237,17 @@ export function OmsProvider({ children }: { children: React.ReactNode }) {
     return () => unsub();
   }, [authUser]);
 
-  // Real-time collection listeners strictly aligned with Firestore Security Rules
+  // Real-time collection listeners strictly aligned with Firestore Security Rules & active status
   useEffect(() => {
-    if (!authUser || !userAccount) return;
+    if (!authUser || !userAccount || userAccount.status !== 'active') return;
 
     setDataLoading(true);
     const uid = authUser.uid;
     const role = userAccount.role;
+    const deptId = userAccount.departmentId || '';
     const isAdminOrHr = role === 'super_admin' || role === 'hr_manager';
-    const isManagerial = isAdminOrHr || role === 'department_manager';
+    const isDeptMgr = role === 'department_manager';
+    const isManagerial = isAdminOrHr || isDeptMgr;
     const isSuperAdmin = role === 'super_admin';
 
     const unsubs: (() => void)[] = [];
@@ -291,8 +281,8 @@ export function OmsProvider({ children }: { children: React.ReactNode }) {
       )
     );
 
-    // 3. Employees
-    const empRef = isManagerial
+    // 3. Employees Directory (non-PII operational fields only)
+    const empRef = isAdminOrHr
       ? collection(db, 'employees')
       : query(
           collection(db, 'employees'),
@@ -312,9 +302,11 @@ export function OmsProvider({ children }: { children: React.ReactNode }) {
       )
     );
 
-    // 4. Attendance
-    const attRef = isManagerial
+    // 4. Attendance (Admin/HR: all; Dept Manager: department-scoped; Employee: self)
+    const attRef = isAdminOrHr
       ? collection(db, 'attendance')
+      : isDeptMgr && deptId
+      ? query(collection(db, 'attendance'), where('departmentId', '==', deptId))
       : query(collection(db, 'attendance'), where('userId', '==', uid));
     unsubs.push(
       onSnapshot(
@@ -330,9 +322,11 @@ export function OmsProvider({ children }: { children: React.ReactNode }) {
       )
     );
 
-    // 5. Leaves
-    const leavesRef = isManagerial
+    // 5. Leaves (Admin/HR: all; Dept Manager: department-scoped; Employee: self)
+    const leavesRef = isAdminOrHr
       ? collection(db, 'leaves')
+      : isDeptMgr && deptId
+      ? query(collection(db, 'leaves'), where('departmentId', '==', deptId))
       : query(collection(db, 'leaves'), where('userId', '==', uid));
     unsubs.push(
       onSnapshot(
@@ -348,9 +342,11 @@ export function OmsProvider({ children }: { children: React.ReactNode }) {
       )
     );
 
-    // 6. Tasks
-    const tasksRef = isManagerial
+    // 6. Tasks (Admin/HR: all; Dept Manager: department-scoped; Employee: assigned)
+    const tasksRef = isAdminOrHr
       ? collection(db, 'tasks')
+      : isDeptMgr && deptId
+      ? query(collection(db, 'tasks'), where('departmentId', '==', deptId))
       : query(collection(db, 'tasks'), where('assigneeUserId', '==', uid));
     unsubs.push(
       onSnapshot(
@@ -366,7 +362,7 @@ export function OmsProvider({ children }: { children: React.ReactNode }) {
       )
     );
 
-    // 7. Payroll & Payroll Profiles (Super Admin full access; others own records only)
+    // 7. Payroll & Payroll Profiles (Super Admin full access; all others own records only)
     const payrollRef = isSuperAdmin
       ? collection(db, 'payroll')
       : query(collection(db, 'payroll'), where('userId', '==', uid));
@@ -497,7 +493,7 @@ export function OmsProvider({ children }: { children: React.ReactNode }) {
     return () => {
       unsubs.forEach((u) => u());
     };
-  }, [authUser, userAccount?.role, userAccount?.uid]);
+  }, [authUser, userAccount?.role, userAccount?.uid, userAccount?.status, userAccount?.departmentId]);
 
   const currentEmployee = useMemo(() => {
     if (!authUser) return null;
@@ -515,10 +511,26 @@ export function OmsProvider({ children }: { children: React.ReactNode }) {
   }, [authUser, userAccount?.employeeId, employees]);
 
   const loginWithGoogle = useCallback(async () => {
-    await signInWithPopup(auth, googleProvider);
+    setAuthError('');
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : '';
+      // On standalone domains (e.g. Vercel), fall back to redirect only if browser blocked popup
+      const isTopLevelWindow = typeof window !== 'undefined' && window.self === window.top;
+      if (code === 'auth/popup-blocked' && isTopLevelWindow) {
+        await signInWithRedirect(auth, googleProvider);
+        return;
+      }
+      throw err;
+    }
   }, []);
 
   const logout = useCallback(async () => {
+    setAuthError('');
     await signOut(auth);
   }, []);
 
@@ -598,6 +610,8 @@ export function OmsProvider({ children }: { children: React.ReactNode }) {
     currentEmployee,
     role: userAccount?.role ?? 'employee',
     authLoading,
+    authError,
+    clearAuthError,
     dataLoading,
     users,
     employees,

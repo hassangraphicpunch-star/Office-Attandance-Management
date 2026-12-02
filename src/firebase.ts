@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { browserLocalPersistence, getAuth, GoogleAuthProvider, setPersistence } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import { getDownloadURL, getStorage, ref, uploadBytes } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -8,11 +8,18 @@ const app = initializeApp(firebaseConfig);
 
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+auth.useDeviceLanguage();
+
+// Ensure Firebase Authentication session persists across refreshes and browser tabs
+void setPersistence(auth, browserLocalPersistence).catch((err) => {
+  console.warn('Unable to set browserLocalPersistence:', err);
+});
+
 export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-export const BOOTSTRAPPED_ADMIN_EMAIL = 'hassangraphicpunch@gmail.com';
+export { firebaseConfig };
 
 export enum OperationType {
   CREATE = 'create',
@@ -38,6 +45,64 @@ export interface FirestoreErrorInfo {
       email?: string | null;
     }[];
   };
+}
+
+/**
+ * Translates Firebase Auth error codes into clear, actionable user-facing messages.
+ */
+export function getFriendlyAuthError(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code: unknown }).code)
+      : '';
+  const rawMessage = error instanceof Error ? error.message : String(error ?? '');
+  const hostname =
+    typeof window !== 'undefined' && window.location?.hostname
+      ? window.location.hostname
+      : 'this domain';
+
+  if (code === 'auth/unauthorized-domain' || rawMessage.includes('auth/unauthorized-domain')) {
+    return `Domain "${hostname}" is not authorized in Firebase Authentication. Add "${hostname}" in Firebase Console → Authentication → Settings → Authorized domains (Project: ${firebaseConfig.projectId}), then reload and try again.`;
+  }
+  if (code === 'auth/popup-blocked' || rawMessage.includes('auth/popup-blocked')) {
+    return 'Google sign-in popup was blocked by your browser. Please allow popups for this site and try again.';
+  }
+  if (code === 'auth/popup-closed-by-user' || rawMessage.includes('auth/popup-closed-by-user')) {
+    return 'Google sign-in window was closed before authentication completed.';
+  }
+  if (code === 'auth/cancelled-popup-request' || rawMessage.includes('auth/cancelled-popup-request')) {
+    return 'A sign-in request is already in progress. Please complete or close the existing Google sign-in window.';
+  }
+  if (code === 'auth/operation-not-allowed' || rawMessage.includes('auth/operation-not-allowed')) {
+    return `Google Sign-In provider is not enabled in Firebase Console (Authentication → Sign-in method) for project ${firebaseConfig.projectId}.`;
+  }
+  if (code === 'auth/network-request-failed' || rawMessage.includes('auth/network-request-failed')) {
+    return 'Network error while contacting Google Authentication. Verify your internet connection and retry.';
+  }
+  if (code === 'auth/user-disabled' || rawMessage.includes('auth/user-disabled')) {
+    return 'This account has been disabled in Firebase Authentication. Contact your administrator.';
+  }
+  if (code === 'auth/unauthorized-continue-uri') {
+    return `OAuth redirect URI for "${hostname}" is not authorized in Firebase Console.`;
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Too many sign-in attempts detected. Please wait a moment and try again.';
+  }
+  return rawMessage || 'Unable to sign in with Google. Please try again.';
+}
+
+/**
+ * Translates Firestore errors into concise UI messages for toast notifications.
+ */
+export function getFriendlyFirestoreMessage(error: unknown): string {
+  const msg = error instanceof Error ? error.message : String(error ?? '');
+  if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
+    return 'Permission denied: your account role does not allow this operation.';
+  }
+  if (msg.includes('the client is offline') || msg.includes('unavailable')) {
+    return 'Unable to reach Cloud Firestore. Check your connection and retry.';
+  }
+  return msg || 'Database operation failed.';
 }
 
 export function handleFirestoreError(
@@ -79,8 +144,8 @@ export async function testConnection(): Promise<void> {
 void testConnection();
 
 /**
- * Compresses an image file to a clean 256px max thumbnail Data URL as fallback
- * if Firebase Storage is not provisioned with public bucket rules.
+ * Compresses an image file to a compact thumbnail Data URL as fallback
+ * if Firebase Storage bucket rules are unavailable.
  */
 async function compressImageToDataUrl(file: File, maxDim = 256): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -110,8 +175,7 @@ async function compressImageToDataUrl(file: File, maxDim = 256): Promise<string>
 
 /**
  * Uploads an avatar or logo to Firebase Storage with a safe compressed fallback
- * capped well under the 1024-char Firestore URL rule limit if Storage succeeds,
- * or returns a compact avatar Data URL only when within bounds.
+ * capped under the 1024-char Firestore URL limit.
  */
 export async function uploadOfficeAsset(file: File, folder: 'avatars' | 'branding', key: string): Promise<string> {
   if (file.size > 5 * 1024 * 1024) {
@@ -124,7 +188,6 @@ export async function uploadOfficeAsset(file: File, folder: 'avatars' | 'brandin
     const url = await getDownloadURL(storageRef);
     return url.slice(0, 1024);
   } catch {
-    // Fallback if Firebase Storage rules are not enabled in this project
     const compressed = await compressImageToDataUrl(file, 96);
     if (compressed.length <= 1024) {
       return compressed;

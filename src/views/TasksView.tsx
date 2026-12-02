@@ -14,7 +14,7 @@ import { MessageSquare, Plus, Search, Send, Trash2, X } from 'lucide-react';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useToast } from '../components/ToastContext';
 import { useOms } from '../context/OmsContext';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, getFriendlyFirestoreMessage, handleFirestoreError, OperationType } from '../firebase';
 import type { TaskComment, TaskItem, TaskPriority, TaskStatus } from '../types';
 import { formatTimestampKarachi, getKarachiDate } from '../utils/karachiTime';
 
@@ -47,6 +47,7 @@ export function TasksView() {
   const [commentText, setCommentText] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<TaskItem | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sliderProgress, setSliderProgress] = useState(0);
 
   const [form, setForm] = useState({
     title: '',
@@ -126,8 +127,15 @@ export function TasksView() {
   useEffect(() => {
     if (!selectedTask) return;
     const latest = tasks.find((t) => t.id === selectedTask.id);
-    if (latest) setSelectedTask(latest);
-  }, [tasks]);
+    if (latest) {
+      setSelectedTask(latest);
+      setSliderProgress(latest.progress);
+    }
+  }, [tasks, selectedTask?.id]);
+
+  useEffect(() => {
+    setSliderProgress(selectedTask?.progress ?? 0);
+  }, [selectedTask?.id, selectedTask?.progress]);
 
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -180,6 +188,7 @@ export function TasksView() {
         deadline: today,
       });
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.CREATE, 'tasks');
     } finally {
       setBusy(false);
@@ -202,6 +211,7 @@ export function TasksView() {
       );
       notify('Task progress updated.', 'success');
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.UPDATE, `tasks/${task.id}`);
     }
   };
@@ -220,6 +230,7 @@ export function TasksView() {
       });
       setCommentText('');
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.CREATE, `tasks/${selectedTask.id}/comments`);
     } finally {
       setBusy(false);
@@ -236,6 +247,7 @@ export function TasksView() {
       notify('Task deleted.', 'success');
       setDeleteTarget(null);
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.DELETE, `tasks/${deleteTarget.id}`);
     } finally {
       setBusy(false);
@@ -609,19 +621,34 @@ export function TasksView() {
               <div>
                 <div className="flex items-center justify-between text-xs mb-1">
                   <span className="font-medium">Progress Tracker</span>
-                  <span className="font-mono">{selectedTask.progress}%</span>
+                  <span className="font-mono tabular-nums">{sliderProgress}%</span>
                 </div>
                 <input
                   type="range"
                   min={0}
                   max={100}
                   step={5}
-                  value={selectedTask.progress}
-                  onChange={(e) => {
-                    const p = Number(e.target.value);
+                  value={sliderProgress}
+                  onChange={(e) => setSliderProgress(Number(e.target.value))}
+                  onPointerUp={() => {
+                    if (sliderProgress === selectedTask.progress) return;
                     const nextStatus: TaskStatus =
-                      p === 100 ? 'completed' : p > 0 ? 'in_progress' : 'pending';
-                    void handleUpdateProgress(selectedTask, nextStatus, p);
+                      sliderProgress === 100
+                        ? 'completed'
+                        : sliderProgress > 0
+                        ? 'in_progress'
+                        : 'pending';
+                    void handleUpdateProgress(selectedTask, nextStatus, sliderProgress);
+                  }}
+                  onKeyUp={() => {
+                    if (sliderProgress === selectedTask.progress) return;
+                    const nextStatus: TaskStatus =
+                      sliderProgress === 100
+                        ? 'completed'
+                        : sliderProgress > 0
+                        ? 'in_progress'
+                        : 'pending';
+                    void handleUpdateProgress(selectedTask, nextStatus, sliderProgress);
                   }}
                   className="w-full accent-indigo-600 cursor-pointer"
                 />

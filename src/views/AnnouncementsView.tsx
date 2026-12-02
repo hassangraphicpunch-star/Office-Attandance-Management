@@ -4,7 +4,7 @@ import { Edit2, Megaphone, Pin, Plus, Search, Trash2, X } from 'lucide-react';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useToast } from '../components/ToastContext';
 import { useOms } from '../context/OmsContext';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, getFriendlyFirestoreMessage, handleFirestoreError, OperationType } from '../firebase';
 import type { Announcement, AnnouncementCategory } from '../types';
 import { getKarachiDate } from '../utils/karachiTime';
 
@@ -107,6 +107,7 @@ export function AnnouncementsView() {
       }
       setModalOpen(false);
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, editing ? OperationType.UPDATE : OperationType.CREATE, 'announcements');
     } finally {
       setBusy(false);
@@ -122,6 +123,7 @@ export function AnnouncementsView() {
       notify('Announcement deleted.', 'success');
       setDeleteTarget(null);
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.DELETE, `announcements/${deleteTarget.id}`);
     } finally {
       setBusy(false);

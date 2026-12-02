@@ -34,10 +34,6 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function isBootstrappedAdmin() {
-      return isVerified() && request.auth.token.email == 'hassangraphicpunch@gmail.com';
-    }
-
     function hasUserDoc() {
       return exists(/databases/$(database)/documents/users/$(request.auth.uid));
     }
@@ -51,7 +47,7 @@ service cloud.firestore {
     }
 
     function isSuperAdmin() {
-      return isBootstrappedAdmin() || (isVerified() && isActiveUser() && userDoc().role == 'super_admin');
+      return isVerified() && isActiveUser() && userDoc().role == 'super_admin';
     }
 
     function isHrManager() {
@@ -318,6 +314,15 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function canReadTask(taskId) {
+      let taskData = get(/databases/$(database)/documents/tasks/$(taskId)).data;
+      return isSuperAdmin()
+        || isHrManager()
+        || (isDeptManager() && taskData.departmentId == userDeptId())
+        || taskData.assigneeUserId == request.auth.uid
+        || taskData.createdByUserId == request.auth.uid;
+    }
+
     // =========================================================================
     // Connection Probe
     // =========================================================================
@@ -326,7 +331,7 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // Users Collection
+    // Users Collection (Strict Self-Signup as Employee Only)
     // =========================================================================
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isSuperAdmin() || isHrManager());
@@ -334,10 +339,10 @@ service cloud.firestore {
 
       allow create: if isVerified() && isValidId(userId) && isValidUserAccount(incoming())
         && incoming().uid == userId
+        && incoming().email == request.auth.token.email
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
-          (isOwner(userId) && isBootstrappedAdmin() && incoming().role == 'super_admin' && incoming().status == 'active') ||
           (isOwner(userId) && incoming().role == 'employee' && incoming().status == 'active') ||
           isSuperAdmin()
         );
@@ -348,8 +353,8 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isSuperAdmin() ||
-          (isHrManager() && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'departmentId', 'employeeId', 'photoURL', 'status', 'updatedAt'])) ||
-          (isOwner(userId) && incoming().role == existing().role && incoming().status == existing().status && incoming().email == existing().email && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']))
+          (isHrManager() && userId != request.auth.uid && existing().role != 'super_admin' && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'departmentId', 'employeeId', 'photoURL', 'status', 'updatedAt'])) ||
+          (isOwner(userId) && isActiveUser() && incoming().role == existing().role && incoming().status == existing().status && incoming().email == existing().email && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']))
         );
 
       allow delete: if isVerified() && isValidId(userId) && isSuperAdmin() && userId != request.auth.uid;
@@ -359,9 +364,16 @@ service cloud.firestore {
     // Employees Directory + Isolated Private PII Subcollection
     // =========================================================================
     match /employees/{employeeId} {
-      allow get: if isSignedIn() && isValidId(employeeId);
-      allow list: if isSignedIn() && (
-        isSuperAdmin() || isHrManager() || isDeptManager() ||
+      allow get: if isSignedIn() && (!hasUserDoc() || isActiveUser()) && isValidId(employeeId) && (
+        isSuperAdmin() ||
+        isHrManager() ||
+        (isDeptManager() && resource.data.departmentId == userDeptId()) ||
+        resource.data.userId == request.auth.uid ||
+        resource.data.employmentStatus in ['active', 'on_leave', 'probation']
+      );
+      allow list: if isSignedIn() && (!hasUserDoc() || isActiveUser()) && (
+        isSuperAdmin() ||
+        isHrManager() ||
         resource.data.userId == request.auth.uid ||
         resource.data.employmentStatus in ['active', 'on_leave', 'probation']
       );
@@ -378,14 +390,14 @@ service cloud.firestore {
         && (
           isSuperAdmin() ||
           isHrManager() ||
-          (existing().userId == request.auth.uid && incoming().employeeCode == existing().employeeCode && incoming().departmentId == existing().departmentId && incoming().designation == existing().designation && incoming().employmentStatus == existing().employmentStatus && incoming().diff(existing()).affectedKeys().hasOnly(['photoURL', 'updatedAt'])) ||
-          (existing().userId == '' && existing().workEmail == request.auth.token.email && incoming().userId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'photoURL', 'updatedAt']))
+          (isActiveUser() && existing().userId == request.auth.uid && incoming().employeeCode == existing().employeeCode && incoming().departmentId == existing().departmentId && incoming().designation == existing().designation && incoming().employmentStatus == existing().employmentStatus && incoming().diff(existing()).affectedKeys().hasOnly(['photoURL', 'updatedAt'])) ||
+          ((!hasUserDoc() || isActiveUser()) && existing().userId == '' && existing().workEmail == request.auth.token.email && incoming().userId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'photoURL', 'updatedAt']))
         );
 
       allow delete: if isVerified() && isValidId(employeeId) && (isSuperAdmin() || isHrManager());
 
       match /private/{docId} {
-        allow get: if isSignedIn() && isValidId(employeeId) && docId == 'details'
+        allow get: if isSignedIn() && isActiveUser() && isValidId(employeeId) && docId == 'details'
           && (isSuperAdmin() || isHrManager() || get(/databases/$(database)/documents/employees/$(employeeId)).data.userId == request.auth.uid);
 
         allow create: if isVerified() && isValidId(employeeId) && docId == 'details'
@@ -402,7 +414,7 @@ service cloud.firestore {
           && (
             isSuperAdmin() ||
             isHrManager() ||
-            (get(/databases/$(database)/documents/employees/$(employeeId)).data.userId == request.auth.uid && incoming().cnic == existing().cnic && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'address', 'emergencyContactName', 'emergencyContactPhone', 'updatedAt']))
+            (isActiveUser() && get(/databases/$(database)/documents/employees/$(employeeId)).data.userId == request.auth.uid && incoming().cnic == existing().cnic && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'address', 'emergencyContactName', 'emergencyContactPhone', 'updatedAt']))
           );
 
         allow delete: if isVerified() && isValidId(employeeId) && docId == 'details' && (isSuperAdmin() || isHrManager());
@@ -413,8 +425,8 @@ service cloud.firestore {
     // Confidential Salary Profiles (Super Admin & Owner Read Only)
     // =========================================================================
     match /payroll_profiles/{employeeId} {
-      allow get: if isSignedIn() && isValidId(employeeId) && (isSuperAdmin() || resource.data.userId == request.auth.uid);
-      allow list: if isSignedIn() && (isSuperAdmin() || resource.data.userId == request.auth.uid);
+      allow get: if isSignedIn() && isActiveUser() && isValidId(employeeId) && (isSuperAdmin() || resource.data.userId == request.auth.uid);
+      allow list: if isSignedIn() && isActiveUser() && (isSuperAdmin() || resource.data.userId == request.auth.uid);
 
       allow create: if isVerified() && isValidId(employeeId) && isSuperAdmin()
         && isValidPayrollProfile(incoming())
@@ -434,8 +446,8 @@ service cloud.firestore {
     // Departments Collection
     // =========================================================================
     match /departments/{departmentId} {
-      allow get: if isSignedIn() && isValidId(departmentId);
-      allow list: if isSignedIn() && resource.data.code != '';
+      allow get: if isSignedIn() && isActiveUser() && isValidId(departmentId);
+      allow list: if isSignedIn() && isActiveUser() && resource.data.code != '';
 
       allow create: if isVerified() && isValidId(departmentId) && (isSuperAdmin() || isHrManager())
         && isValidDepartment(incoming())
@@ -451,13 +463,13 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // Attendance Collection
+    // Attendance Collection (Strict Editing & Department-Scoped Access)
     // =========================================================================
     match /attendance/{attendanceId} {
-      allow get: if isSignedIn() && isValidId(attendanceId)
+      allow get: if isSignedIn() && isActiveUser() && isValidId(attendanceId)
         && (isSuperAdmin() || isHrManager() || (isDeptManager() && resource.data.departmentId == userDeptId()) || resource.data.userId == request.auth.uid);
-      allow list: if isSignedIn()
-        && (isSuperAdmin() || isHrManager() || isDeptManager() || resource.data.userId == request.auth.uid);
+      allow list: if isSignedIn() && isActiveUser()
+        && (isSuperAdmin() || isHrManager() || (isDeptManager() && resource.data.departmentId == userDeptId()) || resource.data.userId == request.auth.uid);
 
       allow create: if isVerified() && isValidId(attendanceId) && isValidAttendance(incoming())
         && incoming().createdAt == request.time
@@ -466,7 +478,16 @@ service cloud.firestore {
         && (
           isSuperAdmin() ||
           isHrManager() ||
-          (incoming().userId == request.auth.uid && incoming().correctionStatus == 'none' && (!('approvedBy' in incoming()) || incoming().approvedBy == ''))
+          (
+            isActiveUser()
+            && incoming().userId == request.auth.uid
+            && get(/databases/$(database)/documents/employees/$(incoming().employeeId)).data.userId == request.auth.uid
+            && incoming().correctionStatus == 'none'
+            && (!('approvedBy' in incoming()) || incoming().approvedBy == '')
+            && (!('checkOutTime' in incoming()) || incoming().checkOutTime == '')
+            && incoming().workHours == 0
+            && incoming().status in ['present', 'late']
+          )
         );
 
       allow update: if isVerified() && isValidId(attendanceId) && isValidAttendance(incoming())
@@ -478,31 +499,31 @@ service cloud.firestore {
         && (
           isSuperAdmin() ||
           isHrManager() ||
-          (isDeptManager() && existing().departmentId == userDeptId() && incoming().diff(existing()).affectedKeys().hasOnly(['correctionStatus', 'approvedBy', 'checkInTime', 'checkOutTime', 'status', 'isLate', 'lateMinutes', 'isEarlyDeparture', 'workHours', 'updatedAt'])) ||
-          (existing().userId == request.auth.uid && (!('checkOutTime' in existing()) || existing().checkOutTime == '') && incoming().correctionStatus == existing().correctionStatus && incoming().diff(existing()).affectedKeys().hasOnly(['checkOutTime', 'isEarlyDeparture', 'workHours', 'status', 'updatedAt'])) ||
-          (existing().userId == request.auth.uid && incoming().correctionStatus == 'pending' && incoming().diff(existing()).affectedKeys().hasOnly(['correctionStatus', 'correctionReason', 'requestedCheckIn', 'requestedCheckOut', 'updatedAt']))
+          (isDeptManager() && existing().departmentId == userDeptId() && existing().correctionStatus == 'pending' && incoming().correctionStatus in ['approved', 'rejected'] && incoming().diff(existing()).affectedKeys().hasOnly(['correctionStatus', 'approvedBy', 'checkInTime', 'checkOutTime', 'status', 'isLate', 'lateMinutes', 'isEarlyDeparture', 'workHours', 'updatedAt'])) ||
+          (isActiveUser() && existing().userId == request.auth.uid && (!('checkOutTime' in existing()) || existing().checkOutTime == '') && incoming().checkOutTime != '' && incoming().correctionStatus == existing().correctionStatus && incoming().diff(existing()).affectedKeys().hasOnly(['checkOutTime', 'isEarlyDeparture', 'workHours', 'status', 'updatedAt'])) ||
+          (isActiveUser() && existing().userId == request.auth.uid && existing().correctionStatus != 'pending' && incoming().correctionStatus == 'pending' && incoming().diff(existing()).affectedKeys().hasOnly(['correctionStatus', 'correctionReason', 'requestedCheckIn', 'requestedCheckOut', 'updatedAt']))
         );
 
       allow delete: if isVerified() && isValidId(attendanceId) && (isSuperAdmin() || isHrManager());
     }
 
     // =========================================================================
-    // Leaves Collection (Terminal State Locking)
+    // Leaves Collection (Terminal State Locking & Department Scoping)
     // =========================================================================
     match /leaves/{leaveId} {
-      allow get: if isSignedIn() && isValidId(leaveId)
+      allow get: if isSignedIn() && isActiveUser() && isValidId(leaveId)
         && (isSuperAdmin() || isHrManager() || (isDeptManager() && resource.data.departmentId == userDeptId()) || resource.data.userId == request.auth.uid);
-      allow list: if isSignedIn()
-        && (isSuperAdmin() || isHrManager() || isDeptManager() || resource.data.userId == request.auth.uid);
+      allow list: if isSignedIn() && isActiveUser()
+        && (isSuperAdmin() || isHrManager() || (isDeptManager() && resource.data.departmentId == userDeptId()) || resource.data.userId == request.auth.uid);
 
-      allow create: if isVerified() && isValidId(leaveId) && isValidLeave(incoming())
+      allow create: if isVerified() && isActiveUser() && isValidId(leaveId) && isValidLeave(incoming())
         && incoming().userId == request.auth.uid
+        && get(/databases/$(database)/documents/employees/$(incoming().employeeId)).data.userId == request.auth.uid
         && incoming().status == 'pending'
         && (!('reviewedBy' in incoming()) || incoming().reviewedBy == '')
         && (!('reviewNote' in incoming()) || incoming().reviewNote == '')
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && exists(/databases/$(database)/documents/employees/$(incoming().employeeId));
+        && incoming().updatedAt == request.time;
 
       allow update: if isVerified() && isValidId(leaveId) && isValidLeave(incoming())
         && incoming().employeeId == existing().employeeId
@@ -513,21 +534,21 @@ service cloud.firestore {
           isSuperAdmin() ||
           (isHrManager() && existing().status == 'pending' && incoming().status in ['approved', 'rejected'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewNote', 'updatedAt'])) ||
           (isDeptManager() && existing().departmentId == userDeptId() && existing().status == 'pending' && incoming().status in ['approved', 'rejected'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewNote', 'updatedAt'])) ||
-          (existing().userId == request.auth.uid && existing().status == 'pending' && incoming().status == 'pending' && incoming().diff(existing()).affectedKeys().hasOnly(['leaveType', 'startDate', 'endDate', 'totalDays', 'reason', 'updatedAt']))
+          (isActiveUser() && existing().userId == request.auth.uid && existing().status == 'pending' && incoming().status == 'pending' && incoming().diff(existing()).affectedKeys().hasOnly(['leaveType', 'startDate', 'endDate', 'totalDays', 'reason', 'updatedAt']))
         );
 
       allow delete: if isVerified() && isValidId(leaveId)
-        && (isSuperAdmin() || isHrManager() || (resource.data.userId == request.auth.uid && resource.data.status == 'pending'));
+        && (isSuperAdmin() || isHrManager() || (isActiveUser() && resource.data.userId == request.auth.uid && resource.data.status == 'pending'));
     }
 
     // =========================================================================
-    // Tasks & Comments Subcollection
+    // Tasks & Comments Subcollection (Master Gate Protected)
     // =========================================================================
     match /tasks/{taskId} {
-      allow get: if isSignedIn() && isValidId(taskId)
+      allow get: if isSignedIn() && isActiveUser() && isValidId(taskId)
         && (isSuperAdmin() || isHrManager() || (isDeptManager() && resource.data.departmentId == userDeptId()) || resource.data.assigneeUserId == request.auth.uid || resource.data.createdByUserId == request.auth.uid);
-      allow list: if isSignedIn()
-        && (isSuperAdmin() || isHrManager() || isDeptManager() || resource.data.assigneeUserId == request.auth.uid || resource.data.createdByUserId == request.auth.uid);
+      allow list: if isSignedIn() && isActiveUser()
+        && (isSuperAdmin() || isHrManager() || (isDeptManager() && resource.data.departmentId == userDeptId()) || resource.data.assigneeUserId == request.auth.uid || resource.data.createdByUserId == request.auth.uid);
 
       allow create: if isVerified() && isValidId(taskId) && (isSuperAdmin() || isHrManager() || isDeptManager())
         && isValidTask(incoming())
@@ -544,26 +565,31 @@ service cloud.firestore {
           isSuperAdmin() ||
           isHrManager() ||
           (isDeptManager() && existing().departmentId == userDeptId()) ||
-          (existing().assigneeUserId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progress', 'updatedAt']))
+          (isActiveUser() && existing().assigneeUserId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progress', 'updatedAt']))
         );
 
       allow delete: if isVerified() && isValidId(taskId)
         && (isSuperAdmin() || isHrManager() || (isDeptManager() && resource.data.departmentId == userDeptId()));
 
       match /comments/{commentId} {
-        allow get: if isSignedIn() && isValidId(taskId) && isValidId(commentId)
-          && exists(/databases/$(database)/documents/tasks/$(taskId));
-        allow list: if isSignedIn() && isValidId(taskId) && resource.data.taskId == taskId;
+        allow get: if isSignedIn() && isActiveUser() && isValidId(taskId) && isValidId(commentId)
+          && exists(/databases/$(database)/documents/tasks/$(taskId))
+          && canReadTask(taskId);
+        allow list: if isSignedIn() && isActiveUser() && isValidId(taskId)
+          && resource.data.taskId == taskId
+          && exists(/databases/$(database)/documents/tasks/$(taskId))
+          && canReadTask(taskId);
 
-        allow create: if isVerified() && isValidId(taskId) && isValidId(commentId)
+        allow create: if isVerified() && isActiveUser() && isValidId(taskId) && isValidId(commentId)
           && isValidTaskComment(incoming())
           && incoming().taskId == taskId
           && incoming().authorUserId == request.auth.uid
           && incoming().createdAt == request.time
-          && exists(/databases/$(database)/documents/tasks/$(taskId));
+          && exists(/databases/$(database)/documents/tasks/$(taskId))
+          && canReadTask(taskId);
 
         allow delete: if isVerified() && isValidId(taskId) && isValidId(commentId)
-          && (isSuperAdmin() || resource.data.authorUserId == request.auth.uid);
+          && (isSuperAdmin() || (isActiveUser() && resource.data.authorUserId == request.auth.uid));
       }
     }
 
@@ -571,8 +597,8 @@ service cloud.firestore {
     // Payroll Collection (Restricted to Super Admin + Owner Read)
     // =========================================================================
     match /payroll/{payrollId} {
-      allow get: if isSignedIn() && isValidId(payrollId) && (isSuperAdmin() || resource.data.userId == request.auth.uid);
-      allow list: if isSignedIn() && (isSuperAdmin() || resource.data.userId == request.auth.uid);
+      allow get: if isSignedIn() && isActiveUser() && isValidId(payrollId) && (isSuperAdmin() || resource.data.userId == request.auth.uid);
+      allow list: if isSignedIn() && isActiveUser() && (isSuperAdmin() || resource.data.userId == request.auth.uid);
 
       allow create: if isVerified() && isValidId(payrollId) && isSuperAdmin()
         && isValidPayroll(incoming())
@@ -594,8 +620,8 @@ service cloud.firestore {
     // Announcements Collection
     // =========================================================================
     match /announcements/{announcementId} {
-      allow get: if isSignedIn() && isValidId(announcementId);
-      allow list: if isSignedIn() && resource.data.publishDate != '';
+      allow get: if isSignedIn() && isActiveUser() && isValidId(announcementId);
+      allow list: if isSignedIn() && isActiveUser() && resource.data.publishDate != '';
 
       allow create: if isVerified() && isValidId(announcementId) && (isSuperAdmin() || isHrManager() || isDeptManager())
         && isValidAnnouncement(incoming())
@@ -610,16 +636,16 @@ service cloud.firestore {
         && (isSuperAdmin() || isHrManager() || (isDeptManager() && existing().authorUserId == request.auth.uid));
 
       allow delete: if isVerified() && isValidId(announcementId)
-        && (isSuperAdmin() || isHrManager() || resource.data.authorUserId == request.auth.uid);
+        && (isSuperAdmin() || isHrManager() || (isActiveUser() && resource.data.authorUserId == request.auth.uid));
     }
 
     // =========================================================================
     // Meetings Collection
     // =========================================================================
     match /meetings/{meetingId} {
-      allow get: if isSignedIn() && isValidId(meetingId)
+      allow get: if isSignedIn() && isActiveUser() && isValidId(meetingId)
         && (isSuperAdmin() || isHrManager() || isDeptManager() || resource.data.organizerUserId == request.auth.uid || request.auth.uid in resource.data.participantIds);
-      allow list: if isSignedIn()
+      allow list: if isSignedIn() && isActiveUser()
         && (isSuperAdmin() || isHrManager() || isDeptManager() || resource.data.organizerUserId == request.auth.uid || request.auth.uid in resource.data.participantIds);
 
       allow create: if isVerified() && isValidId(meetingId) && (isSuperAdmin() || isHrManager() || isDeptManager())
@@ -632,20 +658,20 @@ service cloud.firestore {
         && incoming().organizerUserId == existing().organizerUserId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (isSuperAdmin() || isHrManager() || existing().organizerUserId == request.auth.uid);
+        && (isSuperAdmin() || isHrManager() || (isActiveUser() && existing().organizerUserId == request.auth.uid));
 
       allow delete: if isVerified() && isValidId(meetingId)
-        && (isSuperAdmin() || isHrManager() || resource.data.organizerUserId == request.auth.uid);
+        && (isSuperAdmin() || isHrManager() || (isActiveUser() && resource.data.organizerUserId == request.auth.uid));
     }
 
     // =========================================================================
     // Notifications Collection
     // =========================================================================
     match /notifications/{notificationId} {
-      allow get: if isSignedIn() && isValidId(notificationId) && resource.data.recipientUserId == request.auth.uid;
-      allow list: if isSignedIn() && resource.data.recipientUserId == request.auth.uid;
+      allow get: if isSignedIn() && isActiveUser() && isValidId(notificationId) && resource.data.recipientUserId == request.auth.uid;
+      allow list: if isSignedIn() && isActiveUser() && resource.data.recipientUserId == request.auth.uid;
 
-      allow create: if isVerified() && isValidId(notificationId) && isValidNotification(incoming())
+      allow create: if isVerified() && isActiveUser() && isValidId(notificationId) && isValidNotification(incoming())
         && incoming().createdAt == request.time
         && (
           isSuperAdmin() ||
@@ -655,21 +681,21 @@ service cloud.firestore {
           incoming().type in ['leave', 'attendance', 'task']
         );
 
-      allow update: if isVerified() && isValidId(notificationId) && isValidNotification(incoming())
+      allow update: if isVerified() && isActiveUser() && isValidId(notificationId) && isValidNotification(incoming())
         && resource.data.recipientUserId == request.auth.uid
         && incoming().recipientUserId == existing().recipientUserId
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
 
-      allow delete: if isVerified() && isValidId(notificationId) && (resource.data.recipientUserId == request.auth.uid || isSuperAdmin());
+      allow delete: if isVerified() && isValidId(notificationId) && ((isActiveUser() && resource.data.recipientUserId == request.auth.uid) || isSuperAdmin());
     }
 
     // =========================================================================
     // Settings Collection
     // =========================================================================
     match /settings/{settingId} {
-      allow get: if isSignedIn() && isValidId(settingId) && settingId == 'office_config';
-      allow list: if isSignedIn() && resource.data.officeName != '';
+      allow get: if isSignedIn() && isActiveUser() && isValidId(settingId) && settingId == 'office_config';
+      allow list: if isSignedIn() && isActiveUser() && resource.data.officeName != '';
 
       allow create, update: if isVerified() && isValidId(settingId) && settingId == 'office_config'
         && isSuperAdmin()
@@ -683,10 +709,10 @@ service cloud.firestore {
     // Activity Logs Collection (Immutable Audit Trail)
     // =========================================================================
     match /activity_logs/{logId} {
-      allow get: if isSignedIn() && isValidId(logId) && (isSuperAdmin() || isHrManager() || resource.data.actorUserId == request.auth.uid);
-      allow list: if isSignedIn() && (isSuperAdmin() || isHrManager() || resource.data.actorUserId == request.auth.uid);
+      allow get: if isSignedIn() && isActiveUser() && isValidId(logId) && (isSuperAdmin() || isHrManager() || resource.data.actorUserId == request.auth.uid);
+      allow list: if isSignedIn() && isActiveUser() && (isSuperAdmin() || isHrManager() || resource.data.actorUserId == request.auth.uid);
 
-      allow create: if isVerified() && isValidId(logId) && isValidActivityLog(incoming())
+      allow create: if isVerified() && isActiveUser() && isValidId(logId) && isValidActivityLog(incoming())
         && incoming().actorUserId == request.auth.uid
         && incoming().createdAt == request.time;
 

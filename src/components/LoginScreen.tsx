@@ -1,22 +1,24 @@
 import React, { useState } from 'react';
 import { Building2, Clock, ShieldCheck, Users } from 'lucide-react';
 import { useOms } from '../context/OmsContext';
+import { getFriendlyAuthError } from '../firebase';
 import { formatKarachiDisplayDate, formatKarachiDisplayTime } from '../utils/karachiTime';
 
 export function LoginScreen() {
-  const { loginWithGoogle } = useOms();
+  const { loginWithGoogle, authError, clearAuthError } = useOms();
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  const displayError = errorMsg || authError;
 
   const handleSignIn = async () => {
     setBusy(true);
     setErrorMsg('');
+    clearAuthError();
     try {
       await loginWithGoogle();
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Unable to sign in with Google. Please try again.'
-      );
+      setErrorMsg(getFriendlyAuthError(err));
     } finally {
       setBusy(false);
     }
@@ -101,9 +103,12 @@ export function LoginScreen() {
             </p>
           </div>
 
-          {errorMsg && (
-            <div className="mb-6 p-3.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 text-sm text-red-700 dark:text-red-300">
-              {errorMsg}
+          {displayError && (
+            <div
+              role="alert"
+              className="mb-6 p-3.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 text-sm text-red-700 dark:text-red-300 leading-relaxed break-words"
+            >
+              {displayError}
             </div>
           )}
 
@@ -113,12 +118,16 @@ export function LoginScreen() {
             onClick={handleSignIn}
             className="w-full flex items-center justify-center gap-3 px-4 py-3 rounded-lg bg-slate-900 dark:bg-indigo-600 text-white text-sm font-medium hover:opacity-95 transition-opacity disabled:opacity-60 cursor-pointer"
           >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                fill="currentColor"
-                d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27c3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10c5.35 0 9.25-3.67 9.25-9.09c0-1.15-.15-1.81-.15-1.81Z"
-              />
-            </svg>
+            {busy ? (
+              <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+            ) : (
+              <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27c3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10c5.35 0 9.25-3.67 9.25-9.09c0-1.15-.15-1.81-.15-1.81Z"
+                />
+              </svg>
+            )}
             {busy ? 'Authenticating...' : 'Continue with Google'}
           </button>
 

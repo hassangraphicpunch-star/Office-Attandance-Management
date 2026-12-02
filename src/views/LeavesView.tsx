@@ -4,7 +4,7 @@ import { Check, Plus, Search, Trash2, X } from 'lucide-react';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useToast } from '../components/ToastContext';
 import { useOms } from '../context/OmsContext';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, getFriendlyFirestoreMessage, handleFirestoreError, OperationType } from '../firebase';
 import type { LeaveRequest, LeaveType } from '../types';
 import { calculateDaysInclusive, getKarachiDate } from '../utils/karachiTime';
 
@@ -146,6 +146,7 @@ export function LeavesView() {
       setApplyOpen(false);
       setForm({ leaveType: 'casual', startDate: today, endDate: today, reason: '' });
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.CREATE, 'leaves');
     } finally {
       setBusy(false);
@@ -181,6 +182,7 @@ export function LeavesView() {
       setReviewTarget(null);
       setReviewNote('');
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.UPDATE, `leaves/${reviewTarget.item.id}`);
     } finally {
       setBusy(false);
@@ -201,6 +203,7 @@ export function LeavesView() {
       notify('Leave request removed.', 'success');
       setDeleteTarget(null);
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.DELETE, `leaves/${deleteTarget.id}`);
     } finally {
       setBusy(false);

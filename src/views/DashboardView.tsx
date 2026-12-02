@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { useOms } from '../context/OmsContext';
 import { useToast } from '../components/ToastContext';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { db, getFriendlyFirestoreMessage, handleFirestoreError, OperationType } from '../firebase';
 import type { NavSection } from '../types';
 import {
   evaluateCheckIn,
@@ -223,6 +223,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
       );
       notify(`Checked in at ${nowTime} PKT (${evalIn.isLate ? 'Late' : 'On Time'}).`, 'success');
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.CREATE, 'attendance');
     } finally {
       setClockBusy(false);
@@ -261,6 +262,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
       );
       notify(`Checked out at ${nowTime} PKT (${evalOut.workHours} hrs logged).`, 'success');
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.UPDATE, `attendance/${myTodayAttendance.id}`);
     } finally {
       setClockBusy(false);

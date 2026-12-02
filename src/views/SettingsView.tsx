@@ -13,7 +13,7 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 import { useToast } from '../components/ToastContext';
 import { useOms } from '../context/OmsContext';
-import { db, handleFirestoreError, OperationType, uploadOfficeAsset } from '../firebase';
+import { db, getFriendlyFirestoreMessage, handleFirestoreError, OperationType, uploadOfficeAsset } from '../firebase';
 import type { UserAccount, UserRole } from '../types';
 import { loadOptionalDemoData } from '../utils/seedDemoData';
 
@@ -91,6 +91,14 @@ export function SettingsView() {
     if (userAccount?.displayName) setDisplayName(userAccount.displayName);
   }, [userAccount?.displayName]);
 
+  useEffect(() => {
+    if ((tab === 'office' || tab === 'database') && !isSuperAdmin) {
+      setTab('security');
+    } else if (tab === 'users' && !canViewUsers) {
+      setTab('security');
+    }
+  }, [tab, isSuperAdmin, canViewUsers]);
+
   const toggleWorkingDay = (day: string) => {
     setOfficeForm((prev) => {
       const exists = prev.workingDays.includes(day);
@@ -147,6 +155,7 @@ export function SettingsView() {
       await logActivity('Updated Office Settings', 'settings', `Updated policy & office configuration for ${officeForm.officeName}`);
       notify('Office settings saved.', 'success');
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.WRITE, 'settings/office_config');
     } finally {
       setSaving(false);
@@ -165,7 +174,7 @@ export function SettingsView() {
       };
       await updateDoc(doc(db, 'users', targetUser.id), nextPayload);
 
-      // Sync linked employee userId if employeeId changed
+      // Sync linked employee userId (and payroll profile for Super Admin) if employeeId changed
       if (patch.employeeId) {
         const emp = employees.find((e) => e.id === patch.employeeId);
         if (emp && emp.userId !== targetUser.uid) {
@@ -173,6 +182,19 @@ export function SettingsView() {
             userId: targetUser.uid,
             updatedAt: serverTimestamp(),
           });
+        }
+        if (isSuperAdmin) {
+          try {
+            const profSnap = await getDocFromServer(doc(db, 'payroll_profiles', patch.employeeId));
+            if (profSnap.exists()) {
+              await updateDoc(doc(db, 'payroll_profiles', patch.employeeId), {
+                userId: targetUser.uid,
+                updatedAt: serverTimestamp(),
+              });
+            }
+          } catch {
+            // Payroll profile may not exist yet for newly created employees; non-fatal.
+          }
         }
       }
 
@@ -184,6 +206,7 @@ export function SettingsView() {
       );
       notify(`Updated access for ${targetUser.displayName}.`, 'success');
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.id}`);
     }
   };
@@ -199,6 +222,7 @@ export function SettingsView() {
       });
       notify('Display name updated.', 'success');
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.UPDATE, `users/${authUser.uid}`);
     } finally {
       setSaving(false);
@@ -530,80 +554,86 @@ export function SettingsView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {users.map((u) => (
-                  <tr key={u.id}>
-                    <td className="py-3 px-4">
-                      <p className="font-medium">{u.displayName}</p>
-                      <p className="text-xs text-slate-500">{u.email}</p>
-                    </td>
-                    <td className="py-3 px-4">
-                      <select
-                        disabled={!isSuperAdmin || u.uid === authUser?.uid}
-                        value={u.role}
-                        onChange={(e) =>
-                          void handleUpdateUserAccount(u, { role: e.target.value as UserRole })
-                        }
-                        className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 disabled:opacity-60"
-                      >
-                        <option value="super_admin">Super Admin</option>
-                        <option value="hr_manager">HR Manager</option>
-                        <option value="department_manager">Department Manager</option>
-                        <option value="employee">Employee</option>
-                      </select>
-                    </td>
-                    <td className="py-3 px-4">
-                      <select
-                        value={u.employeeId || ''}
-                        onChange={(e) => {
-                          const emp = employees.find((item) => item.id === e.target.value);
-                          void handleUpdateUserAccount(u, {
-                            employeeId: e.target.value,
-                            departmentId: emp ? emp.departmentId : u.departmentId || '',
-                          });
-                        }}
-                        className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-                      >
-                        <option value="">Not Linked</option>
-                        {employees.map((emp) => (
-                          <option key={emp.id} value={emp.id}>
-                            {emp.fullName} ({emp.employeeCode})
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="py-3 px-4">
-                      <select
-                        value={u.departmentId || ''}
-                        onChange={(e) =>
-                          void handleUpdateUserAccount(u, { departmentId: e.target.value })
-                        }
-                        className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
-                      >
-                        <option value="">None</option>
-                        {departments.map((d) => (
-                          <option key={d.id} value={d.id}>
-                            {d.name}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="py-3 px-4">
-                      <select
-                        disabled={u.uid === authUser?.uid}
-                        value={u.status}
-                        onChange={(e) =>
-                          void handleUpdateUserAccount(u, {
-                            status: e.target.value as 'active' | 'inactive',
-                          })
-                        }
-                        className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 disabled:opacity-60"
-                      >
-                        <option value="active">Active</option>
-                        <option value="inactive">Inactive</option>
-                      </select>
-                    </td>
-                  </tr>
-                ))}
+                {users.map((u) => {
+                  const cannotHrEditRow =
+                    !isSuperAdmin && (u.uid === authUser?.uid || u.role === 'super_admin');
+                  return (
+                    <tr key={u.id}>
+                      <td className="py-3 px-4">
+                        <p className="font-medium">{u.displayName}</p>
+                        <p className="text-xs text-slate-500">{u.email}</p>
+                      </td>
+                      <td className="py-3 px-4">
+                        <select
+                          disabled={!isSuperAdmin || u.uid === authUser?.uid}
+                          value={u.role}
+                          onChange={(e) =>
+                            void handleUpdateUserAccount(u, { role: e.target.value as UserRole })
+                          }
+                          className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 disabled:opacity-60"
+                        >
+                          <option value="super_admin">Super Admin</option>
+                          <option value="hr_manager">HR Manager</option>
+                          <option value="department_manager">Department Manager</option>
+                          <option value="employee">Employee</option>
+                        </select>
+                      </td>
+                      <td className="py-3 px-4">
+                        <select
+                          disabled={cannotHrEditRow}
+                          value={u.employeeId || ''}
+                          onChange={(e) => {
+                            const emp = employees.find((item) => item.id === e.target.value);
+                            void handleUpdateUserAccount(u, {
+                              employeeId: e.target.value,
+                              departmentId: emp ? emp.departmentId : u.departmentId || '',
+                            });
+                          }}
+                          className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 disabled:opacity-60"
+                        >
+                          <option value="">Not Linked</option>
+                          {employees.map((emp) => (
+                            <option key={emp.id} value={emp.id}>
+                              {emp.fullName} ({emp.employeeCode})
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="py-3 px-4">
+                        <select
+                          disabled={cannotHrEditRow}
+                          value={u.departmentId || ''}
+                          onChange={(e) =>
+                            void handleUpdateUserAccount(u, { departmentId: e.target.value })
+                          }
+                          className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 disabled:opacity-60"
+                        >
+                          <option value="">None</option>
+                          {departments.map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.name}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="py-3 px-4">
+                        <select
+                          disabled={u.uid === authUser?.uid || (!isSuperAdmin && u.role === 'super_admin')}
+                          value={u.status}
+                          onChange={(e) =>
+                            void handleUpdateUserAccount(u, {
+                              status: e.target.value as 'active' | 'inactive',
+                            })
+                          }
+                          className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 disabled:opacity-60"
+                        >
+                          <option value="active">Active</option>
+                          <option value="inactive">Inactive</option>
+                        </select>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

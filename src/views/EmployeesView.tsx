@@ -20,7 +20,7 @@ import {
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useToast } from '../components/ToastContext';
 import { useOms } from '../context/OmsContext';
-import { db, handleFirestoreError, OperationType, uploadOfficeAsset } from '../firebase';
+import { db, getFriendlyFirestoreMessage, handleFirestoreError, OperationType, uploadOfficeAsset } from '../firebase';
 import type { Employee, EmployeePrivateDetails, EmploymentStatus, PayrollProfile } from '../types';
 import { formatCurrencyPKR, getKarachiDate, sanitizeIdSegment } from '../utils/karachiTime';
 
@@ -333,6 +333,7 @@ export function EmployeesView() {
       notify(editingEmployee ? 'Employee record updated.' : 'New employee added.', 'success');
       setModalOpen(false);
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, editingEmployee ? OperationType.UPDATE : OperationType.CREATE, 'employees');
     } finally {
       setSaving(false);
@@ -365,6 +366,7 @@ export function EmployeesView() {
       notify(`Deleted employee ${deleteTarget.fullName}.`, 'success');
       setDeleteTarget(null);
     } catch (err) {
+      notify(getFriendlyFirestoreMessage(err), 'error');
       handleFirestoreError(err, OperationType.DELETE, `employees/${deleteTarget.id}`);
     } finally {
       setSaving(false);
